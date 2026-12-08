@@ -309,12 +309,12 @@ def fitness_series(uid: int, days=180, end: date | None = None):
     for a in acts:
         daily[a["date"]] = daily.get(a["date"], 0) + activity_load(a, hr_rest, hr_max)
     start = date.fromisoformat(acts[0]["date"])
-    end = date.today()
+    today = date.today()
     ctl = atl = 0.0
     kc, ka = 1 - math.exp(-1 / 42), 1 - math.exp(-1 / 7)
     out = []
     d = start
-    while d <= end:
+    while d <= today:
         load = daily.get(d.isoformat(), 0.0)
         tsb = ctl - atl  # forma de la mañana, antes del entreno del día
         ctl += (load - ctl) * kc
