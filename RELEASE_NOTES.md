@@ -1,5 +1,4 @@
-Importar el historial antiguo de salud.
+Historial de salud: elegir el año de inicio.
 
-- Ajustes › Sincronización › Historial de salud: indica desde qué fecha tienes datos y permite importar hacia atrás desde la fecha que elijas (sueño, VFC, pulso en reposo, Body Battery, estrés, pasos y disposición).
-- Se descarga por tandas de 60 días cada 10 minutos para no saturar a Garmin, se puede detener y sigue donde lo dejó si se corta. Se para solo cuando Garmin ya no tiene datos más antiguos (antes de tener el reloj).
-- Los días sin ningún dato (sin reloj) ya no se guardan como filas vacías.
+- «Importar desde» es ahora una lista de años (desde 2010), en lugar de un selector de fecha que en algunos navegadores costaba llevar a años anteriores.
+- El campo de días de la primera carga pasa a llamarse «Días de salud en la 1ª conexión» para dejar claro que sólo cuenta al conectar Garmin por primera vez.

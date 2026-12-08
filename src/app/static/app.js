@@ -1838,7 +1838,7 @@ route("ajustes", async (view) => {
         <div class="form-grid">
           <label class="field">Cada (minutos)<input type="number" min="15" step="5" id="s_int" value="${set.sync_interval_min}"></label>
           <label class="field">Detalles por sincronización<input type="number" min="5" max="200" id="s_fit" value="${set.fit_per_run}"></label>
-          <label class="field">Días de salud en la 1ª carga<input type="number" min="7" max="3650" id="s_back" value="${set.health_backfill_days}"></label>
+          <label class="field" title="Sólo cuenta la primera vez que se conecta Garmin; para traer más, usa «Historial de salud»">Días de salud en la 1ª conexión<input type="number" min="7" max="3650" id="s_back" value="${set.health_backfill_days}"></label>
         </div>
         ${historyBlock(st)}
         <div class="row" style="margin-top:14px"><button class="btn primary" id="saveSync">Guardar</button><button class="btn" id="syncNow" ${st.connected ? "" : "disabled"}>Sincronizar ahora</button></div>
@@ -2054,7 +2054,9 @@ function historyBlock(st) {
   const h = st.health_history || {};
   if (!st.connected) return "";
   const pending = h.target && !h.done;
-  const def = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 3); return d.toISOString().slice(0, 10); })();
+  const thisYear = new Date().getFullYear();
+  const firstYear = h.first ? +h.first.slice(0, 4) : thisYear;
+  const years = []; for (let y = firstYear; y >= 2010; y--) years.push(y);
   const why = { reached: "completado", no_data: "parado: Garmin no tiene datos más antiguos (probablemente antes de tener el reloj)", cancelled: "cancelado" }[h.stopped_reason] || "";
   return `<div class="hist">
     <h3 style="margin:16px 0 6px">Historial de salud</h3>
@@ -2062,7 +2064,8 @@ function historyBlock(st) {
       ${pending ? `<br><span class="tag accent">Importando hacia atrás</span> va por el ${fdate(h.cursor)} (hasta el ${fdate(h.target)}). Se hace por tandas de 60 días cada 10 minutos para no saturar a Garmin.`
         : h.target && why ? `<br><span class="faint">Última importación hasta el ${fdate(h.target)}: ${why}.</span>` : ""}</div>
     ${pending ? `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="histStop">Detener</button></div>`
-      : `<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:end"><label class="field" style="margin:0">Importar desde<input type="date" id="histFrom" value="${def}" min="2010-01-01"></label><button class="btn" id="histGo">Importar historial</button></div>`}
+      : `<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:end"><label class="field" style="margin:0">Importar desde<select id="histFrom">${years.map((y) => `<option value="${y}-01-01" ${y === Math.max(2010, firstYear - 3) ? "selected" : ""}>${y === firstYear ? "principios de " + y : "enero de " + y}</option>`).join("")}</select></label><button class="btn" id="histGo">Importar historial</button></div>
+        <div class="faint" style="font-size:12px;margin-top:4px">Si eliges un año anterior a tu primer reloj, no pasa nada: se para solo al llegar a días sin datos.</div>`}
   </div>`;
 }
 
