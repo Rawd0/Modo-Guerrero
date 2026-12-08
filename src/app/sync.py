@@ -508,7 +508,8 @@ def history_state(uid: int) -> dict:
     h = db.get_setting(uid, "health_history") or {}
     first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
     return {"target": h.get("target"), "cursor": h.get("cursor"), "done": h.get("done"),
-            "stopped_reason": h.get("stopped_reason"), "first": first}
+            "stopped_reason": h.get("stopped_reason"), "first": first,
+            "fetched": h.get("fetched", 0), "skipped": h.get("skipped", 0)}
 
 
 def start_history(uid: int, since: str):
@@ -518,10 +519,11 @@ def start_history(uid: int, since: str):
         raise ValueError("Fecha no válida")
     if target < date(2010, 1, 1) or target >= date.today():
         raise ValueError("Elige una fecha entre 2010 y ayer")
-    first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
-    cursor = (date.fromisoformat(first) - timedelta(days=1)).isoformat() if first else (date.today() - timedelta(days=1)).isoformat()
+    # se recorre desde ayer hacia atrás: los días que ya tienes se saltan sin pedirlos a Garmin,
+    # y los que faltan por medio (huecos) se aprovechan para rellenarlos
+    cursor = (date.today() - timedelta(days=1)).isoformat()
     db.set_setting(uid, "health_history", {"target": target.isoformat(), "cursor": cursor, "done": False,
-                                          "empty_run": 0, "stopped_reason": None})
+                                          "empty_run": 0, "stopped_reason": None, "fetched": 0, "skipped": 0})
     trigger(uid)
 
 
@@ -543,9 +545,19 @@ def sync_health_history(uid, g, state) -> int:
     if not h.get("target") or h.get("done"):
         return 0
     target, cur = date.fromisoformat(h["target"]), date.fromisoformat(h["cursor"])
+    # días que ya están guardados con datos: no se vuelven a descargar
+    have = {r["date"] for r in db.rows(
+        "SELECT date FROM daily_health WHERE user_id=? AND date BETWEEN ? AND ? AND "
+        "(sleep_s IS NOT NULL OR rhr IS NOT NULL OR steps IS NOT NULL)", (uid, target.isoformat(), cur.isoformat()))}
+    first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
     n = 0
     while cur >= target and n < HISTORY_CHUNK:
         day = cur.isoformat()
+        if day in have:
+            h["skipped"] = h.get("skipped", 0) + 1
+            cur -= timedelta(days=1)
+            h["cursor"] = cur.isoformat()
+            continue
         state["phase"] = f"Historial de salud: {day}"
         summary = _call(g.get_user_summary, day)
         sleep = _call(g.get_sleep_data, day)
@@ -554,7 +566,10 @@ def sync_health_history(uid, g, state) -> int:
         row = health_row(uid, day, summary, sleep, hrv, readiness)
         has = any(row.get(k) is not None for k in ("sleep_s", "rhr", "steps", "stress_avg", "bb_high"))
         _save_health(uid, day, summary, sleep, hrv, readiness)
-        h["empty_run"] = 0 if has else h.get("empty_run", 0) + 1
+        # sólo cuentan para «parar» los días vacíos anteriores a tus primeros datos (no los huecos de en medio)
+        before_first = not first or day < first
+        h["empty_run"] = 0 if has or not before_first else h.get("empty_run", 0) + 1
+        h["fetched"] = h.get("fetched", 0) + 1
         cur -= timedelta(days=1)
         n += 1
         h["cursor"] = cur.isoformat()

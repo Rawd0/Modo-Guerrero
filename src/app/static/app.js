@@ -2061,7 +2061,7 @@ function historyBlock(st) {
   return `<div class="hist">
     <h3 style="margin:16px 0 6px">Historial de salud</h3>
     <div class="muted" style="font-size:13px">${h.first ? `Tienes datos de salud desde el <b>${fdate(h.first)}</b>.` : "Aún no hay datos de salud."}
-      ${pending ? `<br><span class="tag accent">Importando hacia atrás</span> va por el ${fdate(h.cursor)} (hasta el ${fdate(h.target)}). Se hace por tandas de 60 días cada 10 minutos para no saturar a Garmin.`
+      ${pending ? `<br><span class="tag accent">Importando hacia atrás</span> va por el ${fdate(h.cursor)} (hasta el ${fdate(h.target)}) · ${int(h.fetched)} días descargados, ${int(h.skipped)} que ya tenías saltados. Se descargan tandas de 60 días cada 10 minutos para no saturar a Garmin; los días que ya tienes no se vuelven a pedir.`
         : h.target && why ? `<br><span class="faint">Última importación hasta el ${fdate(h.target)}: ${why}.</span>` : ""}</div>
     ${pending ? `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="histStop">Detener</button></div>`
       : `<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:end"><label class="field" style="margin:0">Importar desde<select id="histFrom">${years.map((y) => `<option value="${y}-01-01" ${y === Math.max(2010, firstYear - 3) ? "selected" : ""}>${y === firstYear ? "principios de " + y : "enero de " + y}</option>`).join("")}</select></label><button class="btn" id="histGo">Importar historial</button></div>
