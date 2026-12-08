@@ -441,7 +441,17 @@ def status(request: Request):
         "email": db.get_setting(uid, "garmin_email"),
         "sync": sync.get_state(uid), "last_log": last_log, "counts": counts,
         "health_days": db.one("SELECT COUNT(*) n FROM daily_health WHERE user_id=?", (uid,))["n"],
+        "health_gaps": sync.health_gaps(uid),
     }
+
+
+@app.post("/api/sync/repair-health")
+def repair_health(request: Request, payload: dict = Body(default={})):
+    uid = _uid(request)
+    if not garmin_auth.is_connected(uid):
+        raise HTTPException(400, "Conecta primero tu cuenta de Garmin")
+    sync.repair_health(uid, payload.get("days") or 90)
+    return {"ok": True}
 
 
 @app.post("/api/sync/retry-details")

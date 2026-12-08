@@ -1,5 +1,5 @@
-Forma: escalas de 7 y 30 días.
+Días de salud que se quedaban vacíos.
 
-- La pestaña Forma tiene ahora 7 días, 30 días, 90 días, 6 meses, 1 año y 2 años.
-- Con pocos días cada día se marca con un punto, el eje muestra el día de la semana y desaparece la barra de zoom.
-- Los botones de escala ya no se parten en dos líneas en el móvil (si no caben, se desplazan de lado).
+- Si el reloj tardaba en sincronizar con Garmin (por ejemplo, unos días sin el móvil cerca), la app guardaba esos días vacíos y no volvía a pedirlos. Ahora, en cada sincronización, revisa los días incompletos de las últimas 2 semanas y los descarga de nuevo cuando Garmin ya los tiene.
+- Si Garmin falla puntualmente en una parte (sueño, VFC…), ya no se borra lo que estaba guardado de ese día.
+- Ajustes › Sincronización indica cuántos días incompletos hay en los últimos 90 y tiene un botón para volver a descargarlos todos.

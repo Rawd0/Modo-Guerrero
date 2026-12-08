@@ -205,7 +205,42 @@ def health_row(uid: int, day: str, summary, sleep, hrv, readiness) -> dict:
     }
 
 
-def sync_health(uid, g, state):
+_health_tried: dict[int, dict[str, float]] = {}
+HEALTH_FIELDS = ("sleep_s", "rhr", "steps")  # si falta alguno, el día se considera incompleto
+REPAIR_WINDOW = 14     # días hacia atrás en los que se reintentan los días incompletos en cada sync
+REPAIR_PER_SYNC = 7    # como mucho, para no saturar a Garmin
+
+
+def _save_health(uid, day, summary, sleep, hrv, readiness):
+    """Guarda el día sin borrar lo que ya hubiera: si Garmin falla en una parte (o aún no la tiene),
+    se conservan los valores anteriores en lugar de sustituirlos por vacíos."""
+    row = health_row(uid, day, summary, sleep, hrv, readiness)
+    old = db.one("SELECT * FROM daily_health WHERE user_id=? AND date=?", (uid, day))
+    if old:
+        for k, v in row.items():
+            if v is None and old[k] is not None:
+                row[k] = old[k]
+        if not (summary or sleep or hrv or readiness):
+            row["raw"] = old["raw"]
+    db.upsert("daily_health", row, ("user_id", "date"))
+    return all(row.get(k) is not None for k in HEALTH_FIELDS)
+
+
+def _incomplete_days(uid, since: date, until: date):
+    """Días sin fila o con datos clave vacíos (el reloj aún no había sincronizado, o Garmin falló)."""
+    have = {r["date"]: r for r in db.rows(
+        "SELECT date, sleep_s, rhr, steps FROM daily_health WHERE user_id=? AND date BETWEEN ? AND ?",
+        (uid, since.isoformat(), until.isoformat()))}
+    out, d = [], since
+    while d <= until:
+        r = have.get(d.isoformat())
+        if not r or any(r[k] is None for k in HEALTH_FIELDS):
+            out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
+
+
+def sync_health(uid, g, state, repair_days: int | None = None):
     last = db.one("SELECT MAX(date) d FROM daily_health WHERE user_id=?", (uid,))
     today = date.today()
     if last and last["d"]:
@@ -213,16 +248,31 @@ def sync_health(uid, g, state):
         start = date.fromisoformat(last["d"]) - timedelta(days=1)
     else:
         start = today - timedelta(days=int(db.get_setting(uid, "health_backfill_days")) - 1)
-    days = (today - start).days + 1
-    for i in range(days):
-        day = (start + timedelta(days=i)).isoformat()
-        state["phase"] = f"Salud {i + 1}/{days} ({day})"
+    todo = [(start + timedelta(days=i)).isoformat() for i in range((today - start).days + 1)]
+    # huecos: días anteriores que se guardaron vacíos porque el reloj sincronizó tarde con Garmin
+    tried = _health_tried.setdefault(uid, {})  # día -> último intento (no repetir cada pocos minutos)
+    now = time.time()
+    if repair_days:
+        holes = _incomplete_days(uid, today - timedelta(days=repair_days), start - timedelta(days=1))
+    else:
+        holes = [d for d in _incomplete_days(uid, today - timedelta(days=REPAIR_WINDOW), start - timedelta(days=1))
+                 if now - tried.get(d, 0) > 6 * 3600][-REPAIR_PER_SYNC:]
+    for d in holes:
+        tried[d] = now
+    days = sorted(set(holes) | set(todo))
+    filled = 0
+    for i, day in enumerate(days):
+        state["phase"] = f"Salud {i + 1}/{len(days)} ({day})"
         summary = _call(g.get_user_summary, day)
         sleep = _call(g.get_sleep_data, day)
         hrv = _call(g.get_hrv_data, day)
         readiness = _call(g.get_training_readiness, day)
-        db.upsert("daily_health", health_row(uid, day, summary, sleep, hrv, readiness), ("user_id", "date"))
-    return days
+        complete = _save_health(uid, day, summary, sleep, hrv, readiness)
+        if day in holes and complete:
+            filled += 1
+    if filled:
+        log.info("Rellenados %s días de salud que estaban incompletos", filled)
+    return len(days)
 
 
 def sync_snapshot(uid, g, state):
@@ -308,7 +358,8 @@ def run_sync(uid: int):
             if garmin_auth.is_connected(uid):
                 g = garmin_auth.get_client(uid)
                 new = sync_activities(uid, g, state)
-                days = sync_health(uid, g, state)
+                repair = state.pop("repair_health_days", None)
+                days = sync_health(uid, g, state, repair)
                 sync_snapshot(uid, g, state)
                 fits = sync_fit_files(uid, g, state)
                 garmin_auth.persist_refreshed(uid, g)
@@ -439,3 +490,17 @@ def import_fit(uid: int, blob: bytes) -> list[dict]:
             assign_default_shoe(uid, aid)
         results.append({"ok": True, "id": aid, "merged": bool(match)})
     return results
+
+
+def health_gaps(uid: int, days: int = 90) -> int:
+    today = date.today()
+    first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
+    if not first:
+        return 0
+    since = max(today - timedelta(days=days), date.fromisoformat(first))
+    return len(_incomplete_days(uid, since, today - timedelta(days=2)))
+
+
+def repair_health(uid: int, days: int = 90):
+    get_state(uid)["repair_health_days"] = max(7, min(int(days), 730))
+    trigger(uid)
