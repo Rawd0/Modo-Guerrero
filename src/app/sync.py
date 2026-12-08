@@ -222,7 +222,9 @@ def _save_health(uid, day, summary, sleep, hrv, readiness):
                 row[k] = old[k]
         if not (summary or sleep or hrv or readiness):
             row["raw"] = old["raw"]
-    db.upsert("daily_health", row, ("user_id", "date"))
+    has_data = any(v is not None for k, v in row.items() if k not in ("user_id", "date", "raw"))
+    if old or has_data:
+        db.upsert("daily_health", row, ("user_id", "date"))
     return all(row.get(k) is not None for k in HEALTH_FIELDS)
 
 
@@ -360,6 +362,7 @@ def run_sync(uid: int):
                 new = sync_activities(uid, g, state)
                 repair = state.pop("repair_health_days", None)
                 days = sync_health(uid, g, state, repair)
+                days += sync_health_history(uid, g, state)
                 sync_snapshot(uid, g, state)
                 fits = sync_fit_files(uid, g, state)
                 garmin_auth.persist_refreshed(uid, g)
@@ -388,6 +391,11 @@ def run_sync(uid: int):
             push.after_sync(uid, status, msg)
         except Exception:  # noqa: BLE001
             log.exception("Avisos tras sincronizar")
+        # si queda historial antiguo por traer, otra tanda dentro de 10 minutos (sin esperar al intervalo normal)
+        if history_pending(uid) and status in ("ok", "rate"):
+            t = threading.Timer(600 if status == "ok" else 1800, trigger, args=(uid,))
+            t.daemon = True
+            t.start()
         # pausa entre usuarios para no encadenar peticiones a Garmin
         time.sleep(GARMIN_PAUSE * 5)
 
@@ -490,6 +498,75 @@ def import_fit(uid: int, blob: bytes) -> list[dict]:
             assign_default_shoe(uid, aid)
         results.append({"ok": True, "id": aid, "merged": bool(match)})
     return results
+
+
+HISTORY_CHUNK = 60        # días antiguos por sincronización (4 peticiones por día)
+HISTORY_EMPTY_STOP = 45   # tantos días seguidos sin datos = antes de tener el reloj: se para
+
+
+def history_state(uid: int) -> dict:
+    h = db.get_setting(uid, "health_history") or {}
+    first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
+    return {"target": h.get("target"), "cursor": h.get("cursor"), "done": h.get("done"),
+            "stopped_reason": h.get("stopped_reason"), "first": first}
+
+
+def start_history(uid: int, since: str):
+    try:
+        target = date.fromisoformat(since)
+    except (TypeError, ValueError):
+        raise ValueError("Fecha no válida")
+    if target < date(2010, 1, 1) or target >= date.today():
+        raise ValueError("Elige una fecha entre 2010 y ayer")
+    first = db.one("SELECT MIN(date) d FROM daily_health WHERE user_id=?", (uid,))["d"]
+    cursor = (date.fromisoformat(first) - timedelta(days=1)).isoformat() if first else (date.today() - timedelta(days=1)).isoformat()
+    db.set_setting(uid, "health_history", {"target": target.isoformat(), "cursor": cursor, "done": False,
+                                          "empty_run": 0, "stopped_reason": None})
+    trigger(uid)
+
+
+def cancel_history(uid: int):
+    h = db.get_setting(uid, "health_history") or {}
+    if h:
+        h.update(done=True, stopped_reason="cancelled")
+        db.set_setting(uid, "health_history", h)
+
+
+def history_pending(uid: int) -> bool:
+    h = db.get_setting(uid, "health_history") or {}
+    return bool(h.get("target")) and not h.get("done")
+
+
+def sync_health_history(uid, g, state) -> int:
+    """Descarga hacia atrás una tanda de días antiguos de salud, hasta la fecha pedida."""
+    h = db.get_setting(uid, "health_history") or {}
+    if not h.get("target") or h.get("done"):
+        return 0
+    target, cur = date.fromisoformat(h["target"]), date.fromisoformat(h["cursor"])
+    n = 0
+    while cur >= target and n < HISTORY_CHUNK:
+        day = cur.isoformat()
+        state["phase"] = f"Historial de salud: {day}"
+        summary = _call(g.get_user_summary, day)
+        sleep = _call(g.get_sleep_data, day)
+        hrv = _call(g.get_hrv_data, day)
+        readiness = _call(g.get_training_readiness, day)
+        row = health_row(uid, day, summary, sleep, hrv, readiness)
+        has = any(row.get(k) is not None for k in ("sleep_s", "rhr", "steps", "stress_avg", "bb_high"))
+        _save_health(uid, day, summary, sleep, hrv, readiness)
+        h["empty_run"] = 0 if has else h.get("empty_run", 0) + 1
+        cur -= timedelta(days=1)
+        n += 1
+        h["cursor"] = cur.isoformat()
+        if n % 10 == 0:
+            db.set_setting(uid, "health_history", h)  # guardar el avance por si se corta
+        if h["empty_run"] >= HISTORY_EMPTY_STOP:
+            h.update(done=True, stopped_reason="no_data")
+            break
+    if cur < target:
+        h.update(done=True, stopped_reason=h.get("stopped_reason") or "reached")
+    db.set_setting(uid, "health_history", h)
+    return n
 
 
 def health_gaps(uid: int, days: int = 90) -> int:

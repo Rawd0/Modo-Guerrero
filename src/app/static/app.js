@@ -1840,6 +1840,7 @@ route("ajustes", async (view) => {
           <label class="field">Detalles por sincronización<input type="number" min="5" max="200" id="s_fit" value="${set.fit_per_run}"></label>
           <label class="field">Días de salud en la 1ª carga<input type="number" min="7" max="3650" id="s_back" value="${set.health_backfill_days}"></label>
         </div>
+        ${historyBlock(st)}
         <div class="row" style="margin-top:14px"><button class="btn primary" id="saveSync">Guardar</button><button class="btn" id="syncNow" ${st.connected ? "" : "disabled"}>Sincronizar ahora</button></div>
       </div>
       <div class="card"><h3>Objetivos</h3>
@@ -1938,6 +1939,11 @@ route("ajustes", async (view) => {
     VIEW_DEFAULTS = v; toast("Guardado");
   }));
   $("#saveGoals").onclick = async () => { await api("/api/settings", { method: "PUT", body: { weekly_goal_km: num("#g_w"), monthly_goal_km: num("#g_m"), yearly_goal_km: num("#g_y"), hr_max: num("#h_max"), hr_rest: num("#h_rest") } }); toast("Guardado"); };
+  if ($("#histGo")) $("#histGo").onclick = async () => {
+    try { await api("/api/sync/health-history", { method: "POST", body: { since: $("#histFrom").value } }); toast("Importando el historial de salud…"); setTimeout(rerender, 1500); }
+    catch (e) { toast(e.message, true); }
+  };
+  if ($("#histStop")) $("#histStop").onclick = async () => { await api("/api/sync/health-history", { method: "DELETE" }); rerender(); };
   if ($("#repairHealth")) $("#repairHealth").onclick = async () => {
     try { await api("/api/sync/repair-health", { method: "POST", body: { days: 90 } }); toast("Descargando de nuevo los días incompletos…"); }
     catch (e) { toast(e.message, true); }
@@ -2041,6 +2047,23 @@ function setupBackups(bk) {
     try { await api(`/api/admin/backups/${encodeURIComponent(b.dataset.bkdel)}`, { method: "DELETE" }); rerender(); }
     catch (e) { toast(e.message, true); }
   }));
+}
+
+// ---- historial antiguo de salud
+function historyBlock(st) {
+  const h = st.health_history || {};
+  if (!st.connected) return "";
+  const pending = h.target && !h.done;
+  const def = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 3); return d.toISOString().slice(0, 10); })();
+  const why = { reached: "completado", no_data: "parado: Garmin no tiene datos más antiguos (probablemente antes de tener el reloj)", cancelled: "cancelado" }[h.stopped_reason] || "";
+  return `<div class="hist">
+    <h3 style="margin:16px 0 6px">Historial de salud</h3>
+    <div class="muted" style="font-size:13px">${h.first ? `Tienes datos de salud desde el <b>${fdate(h.first)}</b>.` : "Aún no hay datos de salud."}
+      ${pending ? `<br><span class="tag accent">Importando hacia atrás</span> va por el ${fdate(h.cursor)} (hasta el ${fdate(h.target)}). Se hace por tandas de 60 días cada 10 minutos para no saturar a Garmin.`
+        : h.target && why ? `<br><span class="faint">Última importación hasta el ${fdate(h.target)}: ${why}.</span>` : ""}</div>
+    ${pending ? `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="histStop">Detener</button></div>`
+      : `<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:end"><label class="field" style="margin:0">Importar desde<input type="date" id="histFrom" value="${def}" min="2010-01-01"></label><button class="btn" id="histGo">Importar historial</button></div>`}
+  </div>`;
 }
 
 // ---- Strava

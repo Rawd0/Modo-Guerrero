@@ -442,7 +442,26 @@ def status(request: Request):
         "sync": sync.get_state(uid), "last_log": last_log, "counts": counts,
         "health_days": db.one("SELECT COUNT(*) n FROM daily_health WHERE user_id=?", (uid,))["n"],
         "health_gaps": sync.health_gaps(uid),
+        "health_history": sync.history_state(uid),
     }
+
+
+@app.post("/api/sync/health-history")
+def health_history_start(request: Request, payload: dict = Body(...)):
+    uid = _uid(request)
+    if not garmin_auth.is_connected(uid):
+        raise HTTPException(400, "Conecta primero tu cuenta de Garmin")
+    try:
+        sync.start_history(uid, payload.get("since"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return sync.history_state(uid)
+
+
+@app.delete("/api/sync/health-history")
+def health_history_cancel(request: Request):
+    sync.cancel_history(_uid(request))
+    return sync.history_state(_uid(request))
 
 
 @app.post("/api/sync/repair-health")

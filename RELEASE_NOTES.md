@@ -1,5 +1,5 @@
-Periodos, medias y vista por defecto (0.12.0 no llegó a publicarse: un fallo en Forma lo detectaron las comprobaciones).
+Importar el historial antiguo de salud.
 
-- **Moverse por periodos** en Salud y Forma: con las flechas ‹ › vas al periodo anterior o siguiente del tamaño elegido (semana a semana con 7 días, mes a mes con 30, año a año con 1 año…) para comparar tendencias. «Hasta hoy» vuelve al presente.
-- **Medias del periodo** junto al título de cada gráfica de Salud: sueño (horas y puntuación), VFC, FC en reposo, Body Battery (mínimo–máximo), estrés y disposición, y pasos al día. En Forma, la media del fitness del periodo.
-- **Ajustes › Al abrir cada pestaña**: elige con qué escala se abren Salud, Forma y Estadísticas cada vez que entras.
+- Ajustes › Sincronización › Historial de salud: indica desde qué fecha tienes datos y permite importar hacia atrás desde la fecha que elijas (sueño, VFC, pulso en reposo, Body Battery, estrés, pasos y disposición).
+- Se descarga por tandas de 60 días cada 10 minutos para no saturar a Garmin, se puede detener y sigue donde lo dejó si se corta. Se para solo cuando Garmin ya no tiene datos más antiguos (antes de tener el reloj).
+- Los días sin ningún dato (sin reloj) ya no se guardan como filas vacías.
