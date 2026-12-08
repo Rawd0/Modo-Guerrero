@@ -12,7 +12,7 @@ services:
 
   web:
     # La acción de GitHub "release" actualiza esta línea en cada versión.
-    image: ghcr.io/rawd0/modo-guerrero:0.11.4@sha256:f68df030e81502b541fd09c17cac017c0243a137b699a4b2be25bbce98ea83c9
+    image: ghcr.io/rawd0/modo-guerrero:0.12.1@sha256:480c2c16a0e8a28b72490303a5d3e050d7dca0f4ef6018b311ed9e0bf2b1100e
     user: "1000:1000"
     init: true
     restart: on-failure
