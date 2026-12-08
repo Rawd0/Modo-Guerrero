@@ -26,6 +26,8 @@ DEFAULT_SETTINGS = {
     "monthly_goal_km": 120,
     "yearly_goal_km": 1200,
     "theme": "auto",
+    # escala con la que se abre cada pestaña
+    "default_views": {"salud": 30, "forma": 90, "stats": "month"},
     "accent": "#ff6b2c",
     "widgets": [
         {"id": "week", "visible": True, "wide": False, "cols": 4},

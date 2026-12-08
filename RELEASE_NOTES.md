@@ -1,5 +1,5 @@
-Días de salud que se quedaban vacíos.
+Periodos, medias y vista por defecto.
 
-- Si el reloj tardaba en sincronizar con Garmin (por ejemplo, unos días sin el móvil cerca), la app guardaba esos días vacíos y no volvía a pedirlos. Ahora, en cada sincronización, revisa los días incompletos de las últimas 2 semanas y los descarga de nuevo cuando Garmin ya los tiene.
-- Si Garmin falla puntualmente en una parte (sueño, VFC…), ya no se borra lo que estaba guardado de ese día.
-- Ajustes › Sincronización indica cuántos días incompletos hay en los últimos 90 y tiene un botón para volver a descargarlos todos.
+- **Moverse por periodos** en Salud y Forma: con las flechas ‹ › vas al periodo anterior o siguiente del tamaño elegido (semana a semana con 7 días, mes a mes con 30, año a año con 1 año…) para comparar tendencias. «Hasta hoy» vuelve al presente.
+- **Medias del periodo** junto al título de cada gráfica de Salud: sueño (horas y puntuación), VFC, FC en reposo, Body Battery (mínimo–máximo), estrés y disposición, y pasos al día. En Forma, la media del fitness del periodo.
+- **Ajustes › Al abrir cada pestaña**: elige con qué escala se abren Salud, Forma y Estadísticas cada vez que entras.

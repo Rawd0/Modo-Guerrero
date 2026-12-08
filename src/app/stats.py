@@ -173,9 +173,12 @@ def stats(uid: int, group="month"):
     return {"periods": out, "totals": totals, "by_sport": by_sport, "dist_hist": dist_hist, "weekday": weekday}
 
 
-def health(uid: int, days=90):
-    since = (date.today() - timedelta(days=days - 1)).isoformat()
-    return db.rows(f"SELECT {HEALTH_COLS} FROM daily_health WHERE user_id=? AND date>=? ORDER BY date", (uid, since))
+def health(uid: int, days=90, end: date | None = None):
+    """Los `days` días que acaban en `end` (por defecto, hoy)."""
+    end = min(end or date.today(), date.today())
+    since = (end - timedelta(days=days - 1)).isoformat()
+    return db.rows(f"SELECT {HEALTH_COLS} FROM daily_health WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY date",
+                   (uid, since, end.isoformat()))
 
 
 # ---------- progresión anual acumulada ----------

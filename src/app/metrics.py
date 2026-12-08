@@ -298,7 +298,7 @@ def hr_bounds(uid: int):
     return hr_rest, hr_max
 
 
-def fitness_series(uid: int, days=180):
+def fitness_series(uid: int, days=180, end: date | None = None):
     """Serie diaria de carga, CTL (42 d), ATL (7 d) y TSB, usando todas las actividades."""
     acts = db.rows("SELECT date, training_load, moving_s, duration_s, avg_hr FROM activities "
                    "WHERE user_id=? AND date IS NOT NULL ORDER BY date", (uid,))
@@ -322,6 +322,8 @@ def fitness_series(uid: int, days=180):
         out.append({"date": d.isoformat(), "load": round(load, 1), "ctl": round(ctl, 1),
                     "atl": round(atl, 1), "tsb": round(tsb, 1)})
         d += timedelta(days=1)
+    if end and end < date.today():
+        out = [x for x in out if x["date"] <= end.isoformat()]
     return out[-days:]
 
 
@@ -331,13 +333,13 @@ def week_start(d: date) -> date:
 
 
 # ---------- monotonía y tensión (Foster) ----------
-def monotony_strain(uid: int, weeks=26):
+def monotony_strain(uid: int, weeks=26, end: date | None = None):
     """Por semana (lunes-domingo): carga, monotonía = media diaria / desviación típica, tensión = carga × monotonía.
 
     Monotonía > 2 indica un entrenamiento demasiado uniforme (poco contraste entre días duros y suaves).
     La tensión se compara con tu propia historia: alta si supera tu media + 1,5 desviaciones.
     """
-    daily = fitness_series(uid, days=7 * (weeks + 12) + 7)
+    daily = fitness_series(uid, days=7 * (weeks + 12) + 7, end=end)
     if not daily:
         return {"weeks": [], "current": None}
     by_week = {}

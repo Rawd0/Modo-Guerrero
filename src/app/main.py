@@ -1,6 +1,6 @@
 """API web de Modo Guerrero."""
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -748,20 +748,30 @@ def get_compare_presets(request: Request):
     return compare.presets(_uid(request))
 
 
+def _end_date(end: str):
+    if not end:
+        return None
+    try:
+        return date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(400, "Fecha no válida")
+
+
 @app.get("/api/health")
-def get_health(request: Request, days: int = 90):
-    return stats.health(_uid(request), min(max(days, 7), 3650))
+def get_health(request: Request, days: int = 90, end: str = ""):
+    return stats.health(_uid(request), min(max(days, 7), 3650), _end_date(end))
 
 
 @app.get("/api/fitness")
-def get_fitness(request: Request, days: int = 180):
+def get_fitness(request: Request, days: int = 180, end: str = ""):
     uid = _uid(request)
+    e = _end_date(end)
     snaps = db.rows("SELECT date, vo2max FROM snapshots WHERE user_id=? AND vo2max IS NOT NULL ORDER BY date", (uid,))
     vo2 = db.rows("SELECT date, MAX(vo2max) vo2max FROM activities WHERE user_id=? AND vo2max IS NOT NULL "
                   "GROUP BY date ORDER BY date", (uid,))
-    return {"series": metrics.fitness_series(uid, min(max(days, 7), 3650)), "vo2": vo2 or snaps,
+    return {"series": metrics.fitness_series(uid, min(max(days, 7), 3650), e), "vo2": vo2 or snaps,
             "snapshot": stats.latest_snapshot(uid),
-            "monotony": metrics.monotony_strain(uid, weeks=max(8, min(days // 7, 104)))}
+            "monotony": metrics.monotony_strain(uid, weeks=max(8, min(days // 7, 104)), end=e)}
 
 
 @app.get("/api/progression")

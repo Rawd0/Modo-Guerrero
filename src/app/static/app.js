@@ -236,11 +236,19 @@ const routes = {};
 let HASH_QUERY = new URLSearchParams();
 let current = null;
 function route(name, fn) { routes[name] = fn; }
+let VIEW_DEFAULTS = { salud: 30, forma: 90, stats: "month" };
+function applyViewDefault(key) {
+  // cada vez que se entra en una pestaña, se abre con la escala elegida en Ajustes
+  if (key === "salud") { healthDays = +VIEW_DEFAULTS.salud || 30; healthEnd = null; }
+  if (key === "forma") { fitDays = +VIEW_DEFAULTS.forma || 90; fitEnd = null; }
+  if (key === "stats") statsGroup = VIEW_DEFAULTS.stats || "month";
+}
 async function rerender() {
   const [hash, query] = location.hash.replace(/^#\/?/, "").split("?");
   HASH_QUERY = new URLSearchParams(query || "");
   const [name, ...args] = hash.split("/");
   const key = name || "home";
+  if (key !== current) applyViewDefault(key);
   current = key;
   disposeAll();
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === ({ carrera: "carreras", objetivo: "objetivos", plan: "objetivos", ruta: "rutas", segmento: "rutas", comparar: "stats" }[key] || key)));
@@ -963,22 +971,28 @@ function streamsChart(el, s) {
 }
 
 // ================================================================ SALUD
-let healthDays = 90;
+let healthDays = 30, healthEnd = null;
 route("salud", async (view) => {
-  const H = await api(`/api/health?days=${healthDays}`);
+  const H = await api(`/api/health?days=${healthDays}${healthEnd ? "&end=" + healthEnd : ""}`);
+  // medias del periodo (sin contar los días sin dato)
+  const A = (k) => avgOf(H, k);
+  const sl = A("sleep_s"), sc = A("sleep_score"), hv = A("hrv_night"), rh = A("rhr"), bh = A("bb_high"), bl = A("bb_low"),
+    sa = A("stress_avg"), rd = A("readiness"), stp = A("steps");
   view.innerHTML = `
     <div class="page-head"><div><h1>Salud</h1><div class="sub">Sueño, variabilidad cardiaca, pulso en reposo, Body Battery y estrés</div></div>
-      <div class="seg" id="range">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"]].map(([n, l]) => `<button data-n="${n}" class="${n === healthDays ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      <div class="page-tools"><div class="seg" id="range">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"]].map(([n, l]) => `<button data-n="${n}" class="${n === healthDays ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${periodNav("hNav", healthDays, healthEnd)}</div></div>
     ${H.length ? `
     <div class="grid">
-      <div class="card wide"><h3>Sueño</h3><div class="legend"><span><i style="background:var(--c-sleep-deep)"></i>Profundo</span><span><i style="background:var(--c-sleep-rem)"></i>REM</span><span><i style="background:var(--c-sleep-light)"></i>Ligero</span><span><i style="background:var(--c-sleep-awake)"></i>Despierto</span><span><i style="background:var(--accent)"></i>Puntuación</span></div><div class="chart tall" id="hSleep"></div></div>
-      <div class="card"><h3>VFC nocturna</h3><div class="chart tall" id="hHrv"></div></div>
-      <div class="card"><h3>FC en reposo</h3><div class="chart tall" id="hRhr"></div></div>
-      <div class="card"><h3>Body Battery (mín–máx)</h3><div class="chart tall" id="hBb"></div></div>
-      <div class="card"><h3>Estrés medio y disposición</h3><div class="chart tall" id="hStress"></div></div>
-      <div class="card wide"><h3>Pasos</h3><div class="chart" id="hSteps"></div></div>
-    </div>` : `<div class="card empty"><h2>Sin datos de salud</h2><p>Se descargan de Garmin en cada sincronización.</p></div>`}`;
+      <div class="card wide"><h3>Sueño ${avgTag(sl ? `Media ${hours(sl)}${sc ? ` · puntuación ${Math.round(sc)}` : ""}` : "")}</h3><div class="legend"><span><i style="background:var(--c-sleep-deep)"></i>Profundo</span><span><i style="background:var(--c-sleep-rem)"></i>REM</span><span><i style="background:var(--c-sleep-light)"></i>Ligero</span><span><i style="background:var(--c-sleep-awake)"></i>Despierto</span><span><i style="background:var(--accent)"></i>Puntuación</span></div><div class="chart tall" id="hSleep"></div></div>
+      <div class="card"><h3>VFC nocturna ${avgTag(hv ? `Media ${Math.round(hv)} ms` : "")}</h3><div class="chart tall" id="hHrv"></div></div>
+      <div class="card"><h3>FC en reposo ${avgTag(rh ? `Media ${nf1.format(rh)} ppm` : "")}</h3><div class="chart tall" id="hRhr"></div></div>
+      <div class="card"><h3>Body Battery (mín–máx) ${avgTag(bh ? `Media ${Math.round(bl ?? 0)}–${Math.round(bh)}` : "")}</h3><div class="chart tall" id="hBb"></div></div>
+      <div class="card"><h3>Estrés medio y disposición ${avgTag(sa || rd ? [sa ? `Estrés ${Math.round(sa)}` : "", rd ? `disposición ${Math.round(rd)}` : ""].filter(Boolean).join(" · ") : "")}</h3><div class="chart tall" id="hStress"></div></div>
+      <div class="card wide"><h3>Pasos ${avgTag(stp ? `Media ${nf0.format(Math.round(stp))} al día` : "")}</h3><div class="chart" id="hSteps"></div></div>
+    </div>` : `<div class="card empty"><h2>Sin datos de salud en este periodo</h2><p>${healthEnd ? "Prueba con otro periodo o vuelve a hoy." : "Se descargan de Garmin en cada sincronización."}</p></div>`}`;
   $$("#range button").forEach((b) => (b.onclick = () => { healthDays = +b.dataset.n; rerender(); }));
+  bindPeriodNav("hNav", healthDays, healthEnd, (e) => { healthEnd = e; rerender(); });
   if (!H.length) return;
   const t = theme(), dates = H.map((x) => x.date);
   // con pocos días se marcan los puntos y se pone el día de la semana
@@ -1027,17 +1041,41 @@ route("salud", async (view) => {
   });
 });
 
+// ---- moverse periodo a periodo (semana a semana, mes a mes, año a año…)
+function addDaysIso(iso, n) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function periodNav(id, days, end) {
+  const today = isoToday(), e = end || today, st = addDaysIso(e, -(days - 1));
+  const lbl = `${fdateShort(st)}${st.slice(0, 4) !== e.slice(0, 4) ? " " + st.slice(0, 4) : ""} – ${fdateShort(e)} ${e.slice(0, 4)}`;
+  const unit = days === 7 ? "semana" : days === 30 ? "mes" : days === 365 ? "año" : `${days} días`;
+  return `<div class="pnav" id="${id}">
+    <button class="btn small ghost" data-p="-1" title="${days === 7 || days === 30 ? unit.charAt(0).toUpperCase() + unit.slice(1) + " anterior" : "Periodo anterior"}">‹</button>
+    <span class="num">${lbl}</span>
+    <button class="btn small ghost" data-p="1" title="Siguiente" ${e >= today ? "disabled" : ""}>›</button>
+    ${e < today ? `<button class="btn small" data-p="0">Hasta hoy</button>` : ""}</div>`;
+}
+function bindPeriodNav(id, days, end, set) {
+  $$(`#${id} [data-p]`).forEach((b) => (b.onclick = () => {
+    const p = +b.dataset.p;
+    if (!p) return set(null);
+    const e = addDaysIso(end || isoToday(), p * days);
+    set(e >= isoToday() ? null : e);
+  }));
+}
+const avgOf = (arr, k) => { const v = arr.map((x) => x[k]).filter((x) => x != null && x !== 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const avgTag = (txt) => (txt ? `<span class="tag avg">${txt}</span>` : "");
+
 // ================================================================ FORMA
-let fitDays = 365;
+let fitDays = 90, fitEnd = null;
 route("forma", async (view) => {
-  const f = await api(`/api/fitness?days=${fitDays}`);
+  const f = await api(`/api/fitness?days=${fitDays}${fitEnd ? "&end=" + fitEnd : ""}`);
   const last = f.series[f.series.length - 1] || {}, snap = f.snapshot || {};
   const st = trainingStatus(snap), [tl, tc] = tsbLabel(last.tsb);
   view.innerHTML = `
     <div class="page-head"><div><h1>Forma y carga</h1><div class="sub">Modelo de carga crónica (42 días), aguda (7 días) y balance</div></div>
-      <div class="seg" id="range">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"], [730, "2 años"]].map(([n, l]) => `<button data-n="${n}" class="${n === fitDays ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      <div class="page-tools"><div class="seg" id="range">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"], [730, "2 años"]].map(([n, l]) => `<button data-n="${n}" class="${n === fitDays ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${periodNav("fNav", fitDays, fitEnd)}</div></div>
     <div class="grid">
-      <div class="card"><h3>Fitness (CTL)</h3><div class="big num">${last.ctl != null ? nf0.format(last.ctl) : "–"}</div><div class="muted">Carga media de las últimas 6 semanas</div></div>
+      <div class="card"><h3>Fitness (CTL) ${fitEnd && last.date ? `<span class="tag">a ${fdateShort(last.date)}</span>` : ""}</h3><div class="big num">${last.ctl != null ? nf0.format(last.ctl) : "–"}</div><div class="muted">Carga media de las 6 semanas anteriores · media del periodo ${avgOf(f.series, "ctl") != null ? nf0.format(avgOf(f.series, "ctl")) : "–"}</div></div>
       <div class="card"><h3>Fatiga (ATL)</h3><div class="big num">${last.atl != null ? nf0.format(last.atl) : "–"}</div><div class="muted">Carga media de la última semana</div></div>
       <div class="card"><h3>Forma (TSB) <span class="tag ${tc}">${tl}</span></h3><div class="big num">${last.tsb != null ? nf0.format(last.tsb) : "–"}</div><div class="muted">Fitness menos fatiga. Para competir, entre +5 y +20.</div></div>
       <div class="card"><h3>Garmin ${st ? `<span class="tag ${st[1]}">${esc(st[0])}</span>` : ""}</h3><div class="big num">${snap.vo2max ? nf1.format(snap.vo2max) : "–"}<small>VO2max</small></div>
@@ -1052,6 +1090,7 @@ route("forma", async (view) => {
     </div>
     <p class="faint" style="font-size:12px">La carga de cada actividad es la que calcula Garmin (EPOC). Si una actividad no la tiene, se estima con el TRIMP de Banister a partir de la FC media, la FC máxima y la de reposo. Se incluyen todos los deportes, no sólo la carrera, porque todos generan fatiga.</p>`;
   $$("#range button").forEach((b) => (b.onclick = () => { fitDays = +b.dataset.n; rerender(); }));
+  bindPeriodNav("fNav", fitDays, fitEnd, (e) => { fitEnd = e; rerender(); });
   fitnessChart($("#fChart"), f.series, true);
   monotonyChart($("#mChart"), f.monotony.weeks);
   const t = theme();
@@ -1817,6 +1856,14 @@ route("ajustes", async (view) => {
         <div class="faint" style="font-size:12px;margin-top:6px">Vacío = se calcula sola (FC máxima registrada y media de reposo de 30 días).</div>
         <div class="row" style="margin-top:14px"><button class="btn primary" id="saveGoals">Guardar</button></div>
       </div>
+      <div class="card"><h3>Al abrir cada pestaña</h3>
+        <p class="muted" style="font-size:13px;margin-top:0">La escala con la que se abre cada sección. Dentro de ella puedes cambiarla y moverte por periodos.</p>
+        <div class="form-grid">
+          <label class="field">Salud<select id="dv_salud">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"]].map(([n, l]) => `<option value="${n}" ${+VIEW_DEFAULTS.salud === n ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field">Forma<select id="dv_forma">${[[7, "7 días"], [30, "30 días"], [90, "90 días"], [180, "6 meses"], [365, "1 año"], [730, "2 años"]].map(([n, l]) => `<option value="${n}" ${+VIEW_DEFAULTS.forma === n ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field">Estadísticas<select id="dv_stats">${[["week", "Semanas"], ["month", "Meses"], ["year", "Años"]].map(([k, l]) => `<option value="${k}" ${VIEW_DEFAULTS.stats === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        </div>
+      </div>
       <div class="card"><h3>Importar archivos .FIT</h3>
         <div class="drop" id="drop">Arrastra aquí archivos .fit o .zip (del export de Garmin), o haz clic para elegirlos<input type="file" id="file" multiple accept=".fit,.zip" hidden></div>
         <div class="muted" style="font-size:12px;margin-top:8px">Si la actividad ya existe, sólo se le añade el detalle. Útil como plan B si Garmin falla.</div>
@@ -1885,6 +1932,11 @@ route("ajustes", async (view) => {
   if (ro) ro.onclick = async () => { await api("/api/account/sessions/revoke-others", { method: "POST" }); toast("Sesiones cerradas"); rerender(); };
   const num = (id) => { const v = $(id).value; return v === "" ? null : +v; };
   $("#saveSync").onclick = async () => { await api("/api/settings", { method: "PUT", body: { sync_interval_min: num("#s_int") || 60, fit_per_run: num("#s_fit") || 40, health_backfill_days: num("#s_back") || 180 } }); toast("Guardado. El nuevo intervalo se aplica tras la próxima sincronización."); };
+  ["#dv_salud", "#dv_forma", "#dv_stats"].forEach((sel) => ($(sel).onchange = async () => {
+    const v = { salud: +$("#dv_salud").value, forma: +$("#dv_forma").value, stats: $("#dv_stats").value };
+    await api("/api/settings", { method: "PUT", body: { default_views: v } });
+    VIEW_DEFAULTS = v; toast("Guardado");
+  }));
   $("#saveGoals").onclick = async () => { await api("/api/settings", { method: "PUT", body: { weekly_goal_km: num("#g_w"), monthly_goal_km: num("#g_m"), yearly_goal_km: num("#g_y"), hr_max: num("#h_max"), hr_rest: num("#h_rest") } }); toast("Guardado"); };
   if ($("#repairHealth")) $("#repairHealth").onclick = async () => {
     try { await api("/api/sync/repair-health", { method: "POST", body: { days: 90 } }); toast("Descargando de nuevo los días incompletos…"); }
@@ -2352,7 +2404,11 @@ function showForcedChange() {
 async function enterApp() {
   AUTHED = true;
   document.body.classList.remove("auth-screen");
-  try { const st = await api("/api/settings"); applyTheme(st.theme, st.accent); } catch { /* usar el local */ }
+  try {
+    const st = await api("/api/settings"); applyTheme(st.theme, st.accent);
+    VIEW_DEFAULTS = { ...VIEW_DEFAULTS, ...(st.default_views || {}) };
+  } catch { /* usar el local */ }
+  current = null;
   rerender();
 }
 
